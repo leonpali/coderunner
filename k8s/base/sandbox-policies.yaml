@@ -1,0 +1,39 @@
+# Only enforced by CNIs that support NetworkPolicy (e.g. Calico, Cilium).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: coderunner-sandbox
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-quota
+  namespace: coderunner-sandbox
+spec:
+  hard:
+    pods: "20"
+    configmaps: "50"
+    limits.cpu: "10"
+    limits.memory: 5Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sandbox-defaults
+  namespace: coderunner-sandbox
+spec:
+  limits:
+    - type: Container
+      max:
+        cpu: "2"
+        memory: 1Gi
+      default:
+        cpu: "1"
+        memory: 256Mi
+      defaultRequest:
+        cpu: 100m
+        memory: 64Mi

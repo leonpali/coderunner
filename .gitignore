@@ -1,0 +1,16 @@
+target/
+.quarkus/
+*.log
+
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+.DS_Store
+Thumbs.db
+
+**/*.rs.bk

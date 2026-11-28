@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coderunner-backend-config
+  namespace: coderunner
+data:
+  CODERUNNER_EXECUTOR: kubernetes
+  CODERUNNER_IMAGE: coderunner/rust-runner:latest
+  CODERUNNER_TIMEOUT: 10s
+  CODERUNNER_COMPILE_TIMEOUT: 30s
+  CODERUNNER_MEMORY_LIMIT: 256Mi
+  CODERUNNER_CPU_LIMIT: "1"
+  CODERUNNER_KUBERNETES_NAMESPACE: coderunner-sandbox
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coderunner-backend
+  namespace: coderunner
+  labels:
+    app: coderunner-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: coderunner-backend
+  template:
+    metadata:
+      labels:
+        app: coderunner-backend
+    spec:
+      serviceAccountName: coderunner-backend
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: coderunner/backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: coderunner-backend-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coderunner-backend
+  namespace: coderunner
+spec:
+  selector:
+    app: coderunner-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
