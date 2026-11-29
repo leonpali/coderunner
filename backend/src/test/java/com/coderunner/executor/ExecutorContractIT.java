@@ -171,6 +171,27 @@ abstract class ExecutorContractIT {
         assertEquals("10001\n", result.stdout());
     }
 
+    /** Fails on clusters whose CNI doesn't enforce NetworkPolicy, e.g. Docker Desktop's built-in Kubernetes. */
+    @Test
+    void networkIsUnreachable() {
+        RunResult result = run("""
+                use std::net::TcpStream;
+                use std::time::Duration;
+                fn main() {
+                    for target in ["1.1.1.1:80", "10.96.0.1:443"] {
+                        let addr = target.parse().unwrap();
+                        match TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
+                            Ok(_) => println!("{target} connected"),
+                            Err(_) => println!("{target} blocked"),
+                        }
+                    }
+                }
+                """);
+
+        assertOutcome(result, RunStatus.SUCCESS, 0);
+        assertEquals("1.1.1.1:80 blocked\n10.96.0.1:443 blocked\n", output(result));
+    }
+
     @Test
     void silentProgramReturnsEmptyOutput() {
         RunResult result = run("fn main() {}");

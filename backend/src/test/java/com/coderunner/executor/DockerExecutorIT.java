@@ -29,25 +29,6 @@ class DockerExecutorIT extends ExecutorContractIT {
         assertEquals("err\n", result.stderr());
     }
 
-    /** Only the Docker executor is asserted: NetworkPolicy is not enforced on every cluster (e.g. Docker Desktop). */
-    @Test
-    void networkIsUnreachable() {
-        RunResult result = run("""
-                use std::net::TcpStream;
-                use std::time::Duration;
-                fn main() {
-                    let addr = "1.1.1.1:80".parse().unwrap();
-                    match TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
-                        Ok(_) => println!("connected"),
-                        Err(_) => println!("blocked"),
-                    }
-                }
-                """);
-
-        assertOutcome(result, RunStatus.SUCCESS, 0);
-        assertEquals("blocked\n", result.stdout());
-    }
-
     static boolean runnerImageAvailable() {
         try {
             Process p = new ProcessBuilder("docker", "image", "inspect", "coderunner/rust-runner:latest")

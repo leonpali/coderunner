@@ -40,6 +40,7 @@ runner-image/
 k8s/
   base/                                 # namespaces, RBAC, NetworkPolicy, quota, Deployment
   overlays/dev/                         # 1 replica, locally built images
+  kind/calico-cluster.yaml              # local kind cluster with Calico instead of kindnet
 examples/hello.json
 ```
 
@@ -63,16 +64,31 @@ Swagger UI: http://localhost:8080/q/swagger-ui
 
 ## Deploy to Kubernetes
 
+### Local cluster (kind + Calico)
+
+Use Calico so the sandbox NetworkPolicy is reliably enforced. Requires [kind](https://kind.sigs.k8s.io/) (`winget install Kubernetes.kind`).
+
+```sh
+kind create cluster --name coderunner --config k8s/kind/calico-cluster.yaml
+kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+kubectl -n kube-system rollout status ds/calico-node --timeout=300s
+```
+
+### Build and deploy
+
 ```sh
 docker build -t coderunner/rust-runner:latest runner-image/
 cd backend && ./mvnw package -Dquarkus.container-image.build=true && cd ..
-# Docker Desktop (kind-based) does not see locally built images; import them into the node:
-#   docker save coderunner/rust-runner:latest | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
-#   docker save coderunner/backend:latest     | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
-# kind:     kind load docker-image coderunner/backend:latest coderunner/rust-runner:latest
-# minikube: minikube image load coderunner/backend:latest coderunner/rust-runner:latest
+kind load docker-image coderunner/rust-runner:latest coderunner/backend:latest --name coderunner
 kubectl apply -k k8s/overlays/dev
 kubectl -n coderunner port-forward svc/coderunner-backend 8080:80
+```
+
+On Docker Desktop's built-in Kubernetes, `kind load` doesn't work. Import the images into the node instead:
+
+```sh
+docker save coderunner/rust-runner:latest | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
+docker save coderunner/backend:latest     | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
 ```
 
 ## Testing
@@ -86,7 +102,7 @@ cd backend
 The integration tests (`*IT`) run the same cases against both executors. Each suite is skipped when its environment is missing:
 
 - `DockerExecutorIT` needs `docker` on the PATH and the `coderunner/rust-runner:latest` image built.
-- `KubernetesJobExecutorIT` needs the current kubeconfig context to reach a cluster where `k8s/` is deployed and the runner image is loaded. After changing `runner-image/`, rebuild the image and load it into the cluster again.
+- `KubernetesJobExecutorIT` needs the current kubeconfig context to reach a cluster where `k8s/` is deployed and the runner image is loaded. After changing `runner-image/`, rebuild the image and load it into the cluster again. Its network test only passes on a cluster that enforces NetworkPolicy.
 
 ## Configuration
 
@@ -115,4 +131,4 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 - Runs are synchronous. For heavy load, add a queue and async job IDs, for example Kafka or Redis with `GET /run/{id}`.
 - The Kubernetes executor returns stdout and stderr together as one stream.
 - For stronger isolation, run sandbox pods under gVisor or Kata using a `RuntimeClass`.
-- The NetworkPolicy only takes effect with a CNI that enforces it, such as Calico or Cilium. **Docker Desktop's Kubernetes does not enforce it** (tested): the WSL2 kernel lacks `nfnetlink_queue`, so sandboxed code there can reach the internet and the API server. The Docker executor (`--network none`) is isolated.
+- The NetworkPolicy only takes effect with a CNI that enforces it, such as Calico or Cilium. Docker Desktop's built-in Kubernetes enforces it only when the `nfnetlink_queue` kernel module happens to be loaded. Both outcomes were observed, so don't rely on it. `networkIsUnreachable` in the integration tests fails when the policy isn't enforced. The Docker executor (`--network none`) is always isolated.

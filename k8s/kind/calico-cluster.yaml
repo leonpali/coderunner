@@ -1,0 +1,6 @@
+# Local cluster with Calico, which enforces the sandbox NetworkPolicy (kindnet on Docker Desktop does not).
+apiVersion: kind.x-k8s.io/v1alpha4
+kind: Cluster
+networking:
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16
