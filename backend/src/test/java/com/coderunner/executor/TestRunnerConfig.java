@@ -33,4 +33,9 @@ record TestRunnerConfig(String executor, Duration timeout, Duration compileTimeo
     public Kubernetes kubernetes() {
         return () -> "coderunner-sandbox";
     }
+
+    @Override
+    public Jobs jobs() {
+        throw new UnsupportedOperationException("executors don't use job settings");
+    }
 }

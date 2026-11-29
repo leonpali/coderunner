@@ -18,6 +18,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Typed;
 import org.jboss.logging.Logger;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,12 +48,13 @@ public class KubernetesJobExecutor implements CodeExecutor {
         String name = "run-" + UUID.randomUUID().toString().substring(0, 13);
 
         try {
+            Map<String, String> files = new HashMap<>(request.modules());
+            files.put("main.rs", request.code());
+            files.put("stdin.txt", request.stdin() == null ? "" : request.stdin());
             ConfigMap source = new ConfigMapBuilder()
                     .withNewMetadata().withName(name).withNamespace(ns)
                     .addToLabels("app", APP_LABEL).endMetadata()
-                    .withData(Map.of(
-                            "main.rs", request.code(),
-                            "stdin.txt", request.stdin() == null ? "" : request.stdin()))
+                    .withData(files)
                     .build();
             client.configMaps().inNamespace(ns).resource(source).create();
             client.batch().v1().jobs().inNamespace(ns).resource(buildJob(name, ns)).create();

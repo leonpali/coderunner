@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Coderunner</title>
+    <link rel="stylesheet" href="app.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+<main class="page">
+    <header class="page-header">
+        <h1>Coderunner</h1>
+        <p class="subtitle">Compile and run Rust programs in an isolated sandbox.</p>
+    </header>
+
+    <section class="card" aria-labelledby="submit-title">
+        <h2 id="submit-title">New run</h2>
+
+        <form id="submit-form" novalidate>
+            <div id="dropzone" class="dropzone" tabindex="-1">
+                <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+                </svg>
+                <p class="dropzone-text">Drag and drop <code>.rs</code> files here</p>
+                <p class="dropzone-or">or</p>
+                <button type="button" id="choose-files" class="button secondary">Choose files</button>
+                <input type="file" id="file-input" accept=".rs" multiple hidden>
+                <p class="hint">
+                    Upload one file, or <code>main.rs</code> plus module files
+                    (<code>mod greet;</code> → <code>greet.rs</code>).
+                </p>
+            </div>
+
+            <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+
+            <details class="stdin">
+                <summary>Program input (stdin)</summary>
+                <textarea id="stdin" rows="4" spellcheck="false"
+                          placeholder="Text passed to the program's standard input"></textarea>
+            </details>
+
+            <p id="form-error" class="form-error" role="alert" hidden></p>
+
+            <div class="actions">
+                <button type="submit" id="submit" class="button primary" disabled>Upload &amp; run</button>
+            </div>
+        </form>
+    </section>
+
+    <section aria-labelledby="jobs-title">
+        <h2 id="jobs-title" class="section-title">Jobs</h2>
+        <p id="no-jobs" class="empty">No jobs yet. Upload a file to start one.</p>
+        <ol id="jobs" class="jobs"></ol>
+    </section>
+</main>
+
+<template id="job-template">
+    <li class="card job">
+        <div class="job-header">
+            <div class="job-id">
+                <span class="label">Job ID</span>
+                <code class="job-id-value"></code>
+                <button type="button" class="button ghost copy" title="Copy job ID">Copy</button>
+            </div>
+            <span class="badge state"></span>
+        </div>
+        <p class="job-files"></p>
+        <div class="job-result" hidden>
+            <dl class="result-grid">
+                <div><dt>Status</dt><dd><span class="badge status"></span></dd></div>
+                <div><dt>Exit code</dt><dd class="exit-code"></dd></div>
+                <div><dt>Duration</dt><dd class="duration"></dd></div>
+                <div><dt>Finished</dt><dd class="finished-at"></dd></div>
+            </dl>
+            <div class="output">
+                <h3>stdout</h3>
+                <pre class="stdout"></pre>
+            </div>
+            <div class="output">
+                <h3>stderr</h3>
+                <pre class="stderr"></pre>
+            </div>
+        </div>
+        <p class="job-error" role="alert" hidden></p>
+    </li>
+</template>
+</body>
+</html>

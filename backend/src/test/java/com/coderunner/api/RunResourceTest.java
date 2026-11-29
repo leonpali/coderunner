@@ -33,7 +33,6 @@ class RunResourceTest {
                 .body("stdout", equalTo("Hello, world!\n"));
     }
 
-    /** Failed runs are a valid result for the caller, not an HTTP error. */
     @ParameterizedTest(name = "{0} / exit {1}")
     @CsvSource(nullValues = "null", value = {
             "SUCCESS,        0",

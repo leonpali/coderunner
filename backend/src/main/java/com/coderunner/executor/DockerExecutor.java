@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +42,9 @@ public class DockerExecutor implements CodeExecutor {
             workDir = Files.createTempDirectory("coderunner-");
             Files.writeString(workDir.resolve("main.rs"), request.code());
             Files.writeString(workDir.resolve("stdin.txt"), request.stdin() == null ? "" : request.stdin());
+            for (Map.Entry<String, String> module : request.modules().entrySet()) {
+                Files.writeString(workDir.resolve(module.getKey()), module.getValue());
+            }
 
             List<String> cmd = List.of(
                     "docker", "run", "--rm", "--name", name,

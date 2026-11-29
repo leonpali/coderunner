@@ -5,11 +5,12 @@ import com.coderunner.model.RunResult;
 import com.coderunner.model.RunStatus;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Runs real programs through the runner image; subclasses supply the executor. */
 abstract class ExecutorContractIT {
 
     abstract CodeExecutor executor();
@@ -69,6 +70,17 @@ abstract class ExecutorContractIT {
 
         assertOutcome(result, RunStatus.SUCCESS, 0);
         assertEquals("0\n", result.stdout());
+    }
+
+    @Test
+    void modulesAreCompiledAlongsideMain() {
+        RunResult result = executor().execute(new RunRequest(
+                "mod greet;\nfn main() { greet::hello(); }",
+                null,
+                Map.of("greet.rs", "pub fn hello() { println!(\"Hello from a module!\"); }")));
+
+        assertOutcome(result, RunStatus.SUCCESS, 0);
+        assertEquals("Hello from a module!\n", result.stdout());
     }
 
     @Test

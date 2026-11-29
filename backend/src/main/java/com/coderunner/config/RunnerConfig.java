@@ -33,8 +33,23 @@ public interface RunnerConfig {
 
     Kubernetes kubernetes();
 
+    Jobs jobs();
+
     interface Kubernetes {
         @WithDefault("coderunner-sandbox")
         String namespace();
+    }
+
+    interface Jobs {
+        @WithDefault("4")
+        int maxConcurrent();
+
+        /** Submissions beyond this many waiting jobs are rejected with 503. */
+        @WithDefault("50")
+        int maxQueued();
+
+        /** Finished jobs are kept in memory this long so clients can fetch the result. */
+        @WithDefault("15m")
+        Duration retention();
     }
 }

@@ -1,20 +1,21 @@
 # Coderunner
 
-Compile and run untrusted Rust programs through a REST API.
+Compile and run untrusted Rust programs through a web page or a REST API.
 
-- **backend/**: Quarkus service. It exposes `POST /api/v1/run` and starts one sandboxed run per request.
+- **backend/**: Quarkus service. It serves the web page at `/` and the REST API, and starts one sandboxed run per submission.
 - **runner-image/**: Docker image with the Rust toolchain. It compiles `/code/main.rs` and runs the result.
 - **k8s/**: Kustomize manifests for the API, RBAC and the isolated sandbox namespace.
 
 ```
-client ──HTTP──▶ backend (ns: coderunner)
-                   │ creates ConfigMap (main.rs, stdin.txt) + Job
+browser ──HTTP──▶ backend (ns: coderunner)
+                   │ job queue (in memory)
+                   │ creates ConfigMap (main.rs, modules, stdin.txt) + Job
                    ▼
                  rust-runner Job (ns: coderunner-sandbox)
                    no network · read-only root · non-root · CPU/mem/time limits
                    │ logs + exit code
                    ▼
-                 backend ──▶ RunResult JSON
+                 backend ──▶ job result, fetched by polling
 ```
 
 ## Project layout
@@ -23,17 +24,22 @@ client ──HTTP──▶ backend (ns: coderunner)
 backend/
   pom.xml
   src/main/java/com/coderunner/
-    api/RunResource.java                # REST endpoint
-    model/                              # RunRequest, RunResult, RunStatus
+    api/
+      JobResource.java                  # async API: submit, then poll by job ID
+      RunResource.java                  # sync API: blocks until the run is done
+    jobs/JobService.java                # in-memory job queue and worker pool
+    model/                              # requests, results, job states
     config/RunnerConfig.java            # coderunner.* settings
     executor/
       CodeExecutor.java                 # sandbox abstraction
       ExecutorProducer.java             # picks the executor from coderunner.executor
       KubernetesJobExecutor.java        # production: one Kubernetes Job per run
       DockerExecutor.java               # local dev: docker run
-  src/main/resources/application.properties
+  src/main/resources/
+    application.properties
+    META-INF/resources/                 # web page (index.html, app.js, app.css)
   src/main/docker/Dockerfile.jvm
-  src/test/java/...                     # REST tests with a mocked executor
+  src/test/java/...                     # unit tests (*Test) and integration tests (*IT)
 runner-image/
   Dockerfile
   run.sh                                # compile + run; exit-code contract below
@@ -41,7 +47,9 @@ k8s/
   base/                                 # namespaces, RBAC, NetworkPolicy, quota, Deployment
   overlays/dev/                         # 1 replica, locally built images
   kind/calico-cluster.yaml              # local kind cluster with Calico instead of kindnet
-examples/hello.json
+examples/
+  rust/                                 # sample programs to upload, see examples/README.md
+  hello.json                            # request body for POST /api/v1/run
 ```
 
 ## Prerequisites
@@ -56,11 +64,36 @@ cd backend
 ./mvnw quarkus:dev               # dev profile uses coderunner.executor=docker
 ```
 
+Open http://localhost:8080. Drop `.rs` files onto the page or click **Choose files**, then click **Upload & run**. The page shows the job ID right away and fills in the result when the job is done.
+
+Swagger UI: http://localhost:8080/q/swagger-ui
+
+## API
+
+### Async jobs (used by the web page)
+
+```sh
+curl -i -X POST localhost:8080/api/v1/jobs -H "Content-Type: application/json" \
+  -d '{"files": {"main.rs": "mod greet;\nfn main() { greet::hi(); }", "greet.rs": "pub fn hi() { println!(\"hi\"); }"}, "stdin": ""}'
+# 202 Accepted, Location: /api/v1/jobs/<id>
+# {"id": "<id>", "state": "QUEUED", ...}
+
+curl localhost:8080/api/v1/jobs/<id>
+# {"id": "<id>", "state": "FINISHED", "submittedAt": "...", "finishedAt": "...",
+#  "result": {"status": "SUCCESS", "exitCode": 0, "stdout": "hi\n", "stderr": "", "durationMs": 3120}}
+```
+
+- `files` maps file names to source code. A single file is the entry point, whatever its name. With several files, `main.rs` is the entry point and the others are modules next to it. Subdirectories aren't supported.
+- `state` goes from `QUEUED` to `RUNNING` to `FINISHED`. `result` is set once the job is `FINISHED`.
+- Responses: `400` for invalid uploads (with an `error` message), `404` for unknown or expired jobs, `503` when the queue is full.
+
+### Synchronous run
+
 ```sh
 curl -X POST localhost:8080/api/v1/run -H "Content-Type: application/json" -d @examples/hello.json
 ```
 
-Swagger UI: http://localhost:8080/q/swagger-ui
+Blocks until the run is done and returns the result directly.
 
 ## Deploy to Kubernetes
 
@@ -115,6 +148,9 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | `coderunner.memory-limit` | `CODERUNNER_MEMORY_LIMIT` | `256Mi` |
 | `coderunner.cpu-limit` | `CODERUNNER_CPU_LIMIT` | `1` |
 | `coderunner.kubernetes.namespace` | `CODERUNNER_KUBERNETES_NAMESPACE` | `coderunner-sandbox` |
+| `coderunner.jobs.max-concurrent` | `CODERUNNER_JOBS_MAX_CONCURRENT` | `4` (runs at the same time per pod) |
+| `coderunner.jobs.max-queued` | `CODERUNNER_JOBS_MAX_QUEUED` | `50` (more submissions get `503`) |
+| `coderunner.jobs.retention` | `CODERUNNER_JOBS_RETENTION` | `15m` (how long finished results stay available) |
 
 ## Runner exit codes
 
@@ -127,8 +163,8 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 
 ## Current limitations and next steps
 
-- Programs are a single file built with plain `rustc`, with no Cargo dependencies. To allow crates, pre-vendor a fixed set into the runner image, because the sandbox has no network access.
-- Runs are synchronous. For heavy load, add a queue and async job IDs, for example Kafka or Redis with `GET /run/{id}`.
+- Programs are built with plain `rustc` from `main.rs` plus flat module files, with no Cargo dependencies. To allow crates, pre-vendor a fixed set into the runner image, because the sandbox has no network access.
+- Jobs are kept in memory in the pod that received them. They're lost on restart, and with several replicas a client has to keep polling the same pod. The Service uses `sessionAffinity: ClientIP` for this, which doesn't help behind proxies that hide the client IP. For more scale or durability, move the queue and results to a shared store such as Redis.
 - The Kubernetes executor returns stdout and stderr together as one stream.
 - For stronger isolation, run sandbox pods under gVisor or Kata using a `RuntimeClass`.
 - The NetworkPolicy only takes effect with a CNI that enforces it, such as Calico or Cilium. Docker Desktop's built-in Kubernetes enforces it only when the `nfnetlink_queue` kernel module happens to be loaded. Both outcomes were observed, so don't rely on it. `networkIsUnreachable` in the integration tests fails when the policy isn't enforced. The Docker executor (`--network none`) is always isolated.

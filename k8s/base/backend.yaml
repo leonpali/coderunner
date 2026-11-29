@@ -72,6 +72,8 @@ metadata:
 spec:
   selector:
     app: coderunner-backend
+  # Jobs are stored in memory per pod, so a client must keep polling the pod it submitted to.
+  sessionAffinity: ClientIP
   ports:
     - name: http
       port: 80
