@@ -75,7 +75,7 @@ public class KubernetesJobExecutor implements CodeExecutor {
             LOG.errorf(e, "Kubernetes execution of %s failed", name);
             boolean timedOut = e.getCause() instanceof java.util.concurrent.TimeoutException;
             return new RunResult(timedOut ? RunStatus.TIMEOUT : RunStatus.INTERNAL_ERROR, null, "",
-                    timedOut ? "Time limit exceeded" : "Execution failed: " + e.getMessage(),
+                    timedOut ? "Time limit exceeded" : "Internal error, see server logs",
                     System.currentTimeMillis() - start);
         } finally {
             cleanup(ns, name);

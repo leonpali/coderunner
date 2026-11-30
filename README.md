@@ -151,6 +151,7 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | `coderunner.jobs.max-concurrent` | `CODERUNNER_JOBS_MAX_CONCURRENT` | `4` (runs at the same time per pod) |
 | `coderunner.jobs.max-queued` | `CODERUNNER_JOBS_MAX_QUEUED` | `50` (more submissions get `503`) |
 | `coderunner.jobs.retention` | `CODERUNNER_JOBS_RETENTION` | `15m` (how long finished results stay available) |
+| `coderunner.security.allowed-origins` | `CODERUNNER_SECURITY_ALLOWED_ORIGINS` | none (comma-separated extra origins allowed to `POST`) |
 
 ## Runner exit codes
 
@@ -160,6 +161,25 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | 100 | `COMPILE_ERROR` |
 | 124 | `TIMEOUT` |
 | other | `RUNTIME_ERROR` (101 = panic, 137 = killed or out of memory) |
+
+## Security
+
+The submitted code is untrusted by design. It is contained by the sandbox (no network, read-only root, non-root user, resource and time limits). The API and web page add these layers:
+
+| Threat | Protection |
+|---|---|
+| CSRF | `POST` requests from a browser must come from the page's own origin (`Origin` / `Sec-Fetch-Site` check in `CsrfFilter`). The API only accepts `application/json`, which HTML forms can't send, and Quarkus doesn't grant CORS. Clients without these headers, like curl, aren't CSRF-capable and are allowed. |
+| XSS | The page only writes text with `textContent`. A strict Content-Security-Policy allows scripts and styles from the same origin only, with no inline code. Program output is always shown as text. |
+| Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
+| Command injection | The Docker executor passes arguments as a list, with no shell. Code and stdin go into files, never into command lines. |
+| Path traversal | File names must look like Rust module names (`[A-Za-z_][A-Za-z0-9_]*.rs`). A `RunRequest` with any other name can't be constructed, so it can't reach an executor. |
+| Unexpected input | Unknown JSON fields, duplicate file names, numbers or booleans in place of text, trailing content and control characters (except tab, CR and LF) are rejected with `400`. Job IDs must be UUIDs. Size limits apply to every field and to the body (256 KB). |
+| Resource exhaustion | The async and sync endpoints share one bounded worker pool and queue (`503` when full). |
+| Information leaks | Internal errors return a generic message; details go to the server log only. API responses are sent with `Cache-Control: no-store`. |
+
+Behind a reverse proxy that changes the `Host` header, set `coderunner.security.allowed-origins` to the public origin, for example `https://runner.example.com`. Otherwise the browser's requests are rejected as cross-site.
+
+There's no authentication: anyone who can reach the service can run code. Put it behind an authenticating proxy or add Quarkus OIDC before exposing it publicly. Swagger UI (`/q/swagger-ui`) is enabled in all environments, and HSTS has to be set by the TLS-terminating proxy.
 
 ## Current limitations and next steps
 

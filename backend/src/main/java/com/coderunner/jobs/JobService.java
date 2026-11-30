@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +26,9 @@ import java.util.concurrent.Executors;
  */
 @ApplicationScoped
 public class JobService {
+
+    public record Submitted(Job job, CompletableFuture<RunResult> completion) {
+    }
 
     private static final Logger LOG = Logger.getLogger(JobService.class);
 
@@ -40,7 +44,7 @@ public class JobService {
     }
 
     /** @return empty if the queue is full */
-    public Optional<Job> submit(RunRequest request) {
+    public synchronized Optional<Submitted> submit(RunRequest request) {
         evictExpired();
         long queued = jobs.values().stream().filter(j -> j.state() == JobState.QUEUED).count();
         if (queued >= config.maxQueued()) {
@@ -48,25 +52,26 @@ public class JobService {
         }
         Job job = Job.queued(UUID.randomUUID().toString());
         jobs.put(job.id(), job);
-        workers.submit(() -> run(job.id(), request));
-        return Optional.of(job);
+        CompletableFuture<RunResult> completion = CompletableFuture.supplyAsync(() -> run(job.id(), request), workers);
+        return Optional.of(new Submitted(job, completion));
     }
 
     public Optional<Job> find(String id) {
         return Optional.ofNullable(jobs.get(id));
     }
 
-    private void run(String id, RunRequest request) {
+    private RunResult run(String id, RunRequest request) {
         jobs.computeIfPresent(id, (key, job) -> job.running());
         RunResult result;
         try {
             result = executor.execute(request);
         } catch (RuntimeException e) {
             LOG.errorf(e, "Job %s failed", id);
-            result = new RunResult(RunStatus.INTERNAL_ERROR, null, "", "Execution failed: " + e.getMessage(), 0);
+            result = new RunResult(RunStatus.INTERNAL_ERROR, null, "", "Internal error, see server logs", 0);
         }
         RunResult finalResult = result;
         jobs.computeIfPresent(id, (key, job) -> job.finished(finalResult));
+        return result;
     }
 
     private void evictExpired() {

@@ -83,7 +83,7 @@ public class DockerExecutor implements CodeExecutor {
                     System.currentTimeMillis() - start);
         } catch (IOException e) {
             LOG.error("Docker execution failed", e);
-            return new RunResult(RunStatus.INTERNAL_ERROR, null, "", "Docker unavailable: " + e.getMessage(),
+            return new RunResult(RunStatus.INTERNAL_ERROR, null, "", "Internal error, see server logs",
                     System.currentTimeMillis() - start);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

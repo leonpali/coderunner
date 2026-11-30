@@ -4,6 +4,8 @@ import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
 
 @ConfigMapping(prefix = "coderunner")
 public interface RunnerConfig {
@@ -35,6 +37,8 @@ public interface RunnerConfig {
 
     Jobs jobs();
 
+    Security security();
+
     interface Kubernetes {
         @WithDefault("coderunner-sandbox")
         String namespace();
@@ -51,5 +55,10 @@ public interface RunnerConfig {
         /** Finished jobs are kept in memory this long so clients can fetch the result. */
         @WithDefault("15m")
         Duration retention();
+    }
+
+    interface Security {
+        /** Origins allowed to POST besides the one matching the Host header. */
+        Optional<List<String>> allowedOrigins();
     }
 }

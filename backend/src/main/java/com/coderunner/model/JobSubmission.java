@@ -1,5 +1,6 @@
 package com.coderunner.model;
 
+import com.coderunner.validation.PlainText;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -12,13 +13,13 @@ import java.util.Map;
  * with several files, main.rs is the entry point and the rest are modules.
  */
 public record JobSubmission(
-        @NotEmpty @Size(max = 21) Map<String, @NotNull @Size(max = 64_000) String> files,
-        @Size(max = 64_000) String stdin) {
+        @NotEmpty @Size(max = 21) Map<@Size(max = 100) String, @NotNull @Size(max = 64_000) @PlainText String> files,
+        @Size(max = 64_000) @PlainText String stdin) {
 
     /** @throws IllegalArgumentException with a message suitable for the client */
     public RunRequest toRunRequest() {
         for (String name : files.keySet()) {
-            if (!name.matches(RunRequest.MODULE_NAME)) {
+            if (!RunRequest.isValidFileName(name)) {
                 throw new IllegalArgumentException(
                         "Unsupported file name '" + name + "': only .rs files named like Rust modules are allowed");
             }

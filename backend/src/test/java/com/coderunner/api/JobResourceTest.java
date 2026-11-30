@@ -96,7 +96,7 @@ class JobResourceTest {
         awaitFinished(id)
                 .body("result.status", equalTo("INTERNAL_ERROR"))
                 .body("result.exitCode", nullValue())
-                .body("result.stderr", containsString("boom"));
+                .body("result.stderr", equalTo("Internal error, see server logs"));
     }
 
     @Test
@@ -127,9 +127,9 @@ class JobResourceTest {
 
     @Test
     void unknownJobIsNotFound() {
-        given().when().get("/api/v1/jobs/does-not-exist")
+        given().when().get("/api/v1/jobs/00000000-0000-0000-0000-000000000000")
                 .then().statusCode(404)
-                .body("error", containsString("does-not-exist"));
+                .body("error", equalTo("Unknown or expired job"));
     }
 
     @Test

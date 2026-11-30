@@ -38,4 +38,9 @@ record TestRunnerConfig(String executor, Duration timeout, Duration compileTimeo
     public Jobs jobs() {
         throw new UnsupportedOperationException("executors don't use job settings");
     }
+
+    @Override
+    public Security security() {
+        throw new UnsupportedOperationException("executors don't use security settings");
+    }
 }
