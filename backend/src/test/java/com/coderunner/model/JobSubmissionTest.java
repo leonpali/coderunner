@@ -63,4 +63,39 @@ class JobSubmissionTest {
         assertTrue(e.getMessage().contains(".rs"), e.getMessage());
         assertTrue(e.getMessage().contains("Rust"), e.getMessage());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"main.cpp", "util.hpp", "main.rs", "util.H", "main.c.txt"})
+    void unsupportedCFileNamesAreRejected(String name) {
+        JobSubmission submission = new JobSubmission(Language.C, Map.of("main.c", "", name, ""), null);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, submission::toRunRequest);
+        assertTrue(e.getMessage().contains(name));
+    }
+
+    @Test
+    void severalCFilesUseMainCAsEntryPoint() {
+        RunRequest request = new JobSubmission(Language.C,
+                Map.of("main.c", "int main(void) {}", "util.c", "int f;", "util.h", "extern int f;"), null).toRunRequest();
+
+        assertEquals("int main(void) {}", request.code());
+        assertEquals(Map.of("util.c", "int f;", "util.h", "extern int f;"), request.modules());
+    }
+
+    @Test
+    void severalCHeadersWithoutMainCAreRejected() {
+        JobSubmission submission = new JobSubmission(Language.C, Map.of("a.h", "", "b.h", ""), null);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, submission::toRunRequest);
+        assertTrue(e.getMessage().contains("main.c"));
+    }
+
+    /** It's written as main.c; without a main function that's a link error, reported as COMPILE_ERROR. */
+    @Test
+    void singleCHeaderIsEntryPoint() {
+        RunRequest request = new JobSubmission(Language.C, Map.of("util.h", "int f(void);"), null).toRunRequest();
+
+        assertEquals("int f(void);", request.code());
+        assertTrue(request.modules().isEmpty());
+    }
 }

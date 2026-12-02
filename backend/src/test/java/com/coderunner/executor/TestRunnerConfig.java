@@ -16,10 +16,11 @@ record TestRunnerConfig(String executor, Duration timeout, Duration compileTimeo
     }
 
     static final String RUST_IMAGE = "coderunner/rust-runner:latest";
+    static final String C_IMAGE = "coderunner/c-runner:latest";
 
     @Override
     public Map<String, String> images() {
-        return Map.of("rust", RUST_IMAGE);
+        return Map.of("rust", RUST_IMAGE, "c", C_IMAGE);
     }
 
     @Override
