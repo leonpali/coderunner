@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 public enum Language {
 
     RUST("rust", "Rust", "main.rs", List.of(".rs")),
-    C("c", "C", "main.c", List.of(".c", ".h"));
+    C("c", "C", "main.c", List.of(".c", ".h")),
+    JAVA("java", "Java", "Main.java", List.of(".java"));
 
     public static final Language DEFAULT = RUST;
 

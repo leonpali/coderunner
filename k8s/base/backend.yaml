@@ -7,6 +7,7 @@ data:
   CODERUNNER_EXECUTOR: kubernetes
   CODERUNNER_IMAGES_RUST: coderunner/rust-runner:latest
   CODERUNNER_IMAGES_C: coderunner/c-runner:latest
+  CODERUNNER_IMAGES_JAVA: coderunner/java-runner:latest
   CODERUNNER_TIMEOUT: 10s
   CODERUNNER_COMPILE_TIMEOUT: 30s
   CODERUNNER_MEMORY_LIMIT: 256Mi

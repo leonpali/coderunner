@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 import static com.coderunner.executor.ExecutorContractIT.assertOutcome;
 import static com.coderunner.executor.ExecutorContractIT.output;
@@ -16,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Requires the Docker CLI on PATH and a locally built coderunner/c-runner image. */
-@EnabledIf("runnerImageAvailable")
+@EnabledIf("cImageAvailable")
 class CDockerExecutorIT {
 
     private final DockerExecutor executor = new DockerExecutor(TestRunnerConfig.forExecutor("docker"));
@@ -248,15 +247,7 @@ class CDockerExecutorIT {
         assertEquals("err\n", result.stderr());
     }
 
-    static boolean runnerImageAvailable() {
-        try {
-            Process p = new ProcessBuilder("docker", "image", "inspect", TestRunnerConfig.C_IMAGE)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start();
-            return p.waitFor(20, TimeUnit.SECONDS) && p.exitValue() == 0;
-        } catch (Exception e) {
-            return false;
-        }
+    static boolean cImageAvailable() {
+        return DockerExecutorIT.imageAvailable(TestRunnerConfig.C_IMAGE);
     }
 }

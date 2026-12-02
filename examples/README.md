@@ -45,3 +45,22 @@ For `multi_file`, upload `main.c`, `shapes.c` and `shapes.h` together.
 | `c/errors/out_of_memory.c` | `RUNTIME_ERROR` (killed at the memory limit) | 137 |
 
 `hello.json` is a request body for the synchronous `POST /api/v1/run` endpoint.
+
+## Java
+
+Pick **Java** on the page first. A single file can declare any public class name; it doesn't have to be `Main`.
+
+| File | What it does | stdin |
+|---|---|---|
+| `java/HelloWorld.java` | Prints "Hello, world!" | – |
+| `java/WordCount.java` | Line, word and top-5 word counts | any text |
+| `java/multi_file/` | Shapes as records of a sealed interface, in two files | – |
+
+For `multi_file`, upload `Main.java` and `Shape.java` together.
+
+| File | Status | Exit code |
+|---|---|---|
+| `java/errors/CompileError.java` | `COMPILE_ERROR` | 100 |
+| `java/errors/UncaughtException.java` | `RUNTIME_ERROR` (division by zero) | 1 |
+| `java/errors/InfiniteLoop.java` | `TIMEOUT` | 124 |
+| `java/errors/OutOfMemory.java` | `RUNTIME_ERROR` (`OutOfMemoryError`, the heap is capped below the memory limit) | 1 |

@@ -30,8 +30,12 @@ class DockerExecutorIT extends ExecutorContractIT {
     }
 
     static boolean runnerImageAvailable() {
+        return imageAvailable(TestRunnerConfig.RUST_IMAGE);
+    }
+
+    static boolean imageAvailable(String image) {
         try {
-            Process p = new ProcessBuilder("docker", "image", "inspect", TestRunnerConfig.RUST_IMAGE)
+            Process p = new ProcessBuilder("docker", "image", "inspect", image)
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();

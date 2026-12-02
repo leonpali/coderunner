@@ -1,6 +1,6 @@
 # Coderunner
 
-Compile and run untrusted programs through a web page or a REST API. Supported languages: Rust, C.
+Compile and run untrusted programs through a web page or a REST API. Supported languages: Rust, C, Java.
 
 - **backend/**: Quarkus service. It serves the web page at `/` and the REST API, and starts one sandboxed run per submission.
 - **runners/**: one Docker image per language. Each compiles the sources in `/code` and runs the result.
@@ -45,6 +45,7 @@ runners/                                # Docker build context for every runner 
   lib/common.sh                         # time limits + exit-code contract, shared by all runners
   rust/Dockerfile, rust/run.sh
   c/Dockerfile, c/run.sh
+  java/Dockerfile, java/run.sh
 k8s/
   base/                                 # namespaces, RBAC, NetworkPolicy, quota, Deployment
   overlays/dev/                         # 1 replica, locally built images
@@ -52,6 +53,7 @@ k8s/
 examples/
   rust/                                 # sample programs to upload, see examples/README.md
   c/
+  java/
   hello.json                            # request body for POST /api/v1/run
 ```
 
@@ -64,6 +66,7 @@ JDK 17+, Docker, and kubectl with a local cluster (Docker Desktop Kubernetes, ki
 ```sh
 docker build -t coderunner/rust-runner:latest -f runners/rust/Dockerfile runners/
 docker build -t coderunner/c-runner:latest -f runners/c/Dockerfile runners/
+docker build -t coderunner/java-runner:latest -f runners/java/Dockerfile runners/
 cd backend
 ./mvnw quarkus:dev               # dev profile uses coderunner.executor=docker
 ```
@@ -87,8 +90,8 @@ curl localhost:8080/api/v1/jobs/<id>
 #  "result": {"status": "SUCCESS", "exitCode": 0, "stdout": "hi\n", "stderr": "", "durationMs": 3120}}
 ```
 
-- `language` is one of the ids from `GET /api/v1/languages` (currently `rust` and `c`). It defaults to `rust` when omitted.
-- `files` maps file names to source code. A single file is the entry point, whatever its name. With several files, the language's entry file (`main.rs` for Rust, `main.c` for C) is the entry point and the others are written next to it. Subdirectories aren't supported.
+- `language` is one of the ids from `GET /api/v1/languages` (currently `rust`, `c` and `java`). It defaults to `rust` when omitted.
+- `files` maps file names to source code. A single file is the entry point, whatever its name. With several files, the language's entry file (`main.rs` for Rust, `main.c` for C, `Main.java` for Java) is the entry point and the others are written next to it. Subdirectories aren't supported.
 - `state` goes from `QUEUED` to `RUNNING` to `FINISHED`. `result` is set once the job is `FINISHED`.
 - Responses: `400` for invalid uploads (with an `error` message), `404` for unknown or expired jobs, `503` when the queue is full.
 
@@ -105,7 +108,8 @@ Blocks until the run is done and returns the result directly. The body is `{"lan
 ```sh
 curl localhost:8080/api/v1/languages
 # [{"id": "rust", "name": "Rust", "entryFile": "main.rs", "extensions": [".rs"]},
-#  {"id": "c", "name": "C", "entryFile": "main.c", "extensions": [".c", ".h"]}]
+#  {"id": "c", "name": "C", "entryFile": "main.c", "extensions": [".c", ".h"]},
+#  {"id": "java", "name": "Java", "entryFile": "Main.java", "extensions": [".java"]}]
 ```
 
 ## Deploy to Kubernetes
@@ -125,9 +129,11 @@ kubectl -n kube-system rollout status ds/calico-node --timeout=300s
 ```sh
 docker build -t coderunner/rust-runner:latest -f runners/rust/Dockerfile runners/
 docker build -t coderunner/c-runner:latest -f runners/c/Dockerfile runners/
+docker build -t coderunner/java-runner:latest -f runners/java/Dockerfile runners/
 cd backend && ./mvnw package -Dquarkus.container-image.build=true && cd ..
 kind load docker-image coderunner/rust-runner:latest coderunner/backend:latest --name coderunner
 kind load docker-image coderunner/c-runner:latest --name coderunner
+kind load docker-image coderunner/java-runner:latest --name coderunner
 kubectl apply -k k8s/overlays/dev
 kubectl -n coderunner port-forward svc/coderunner-backend 8080:80
 ```
@@ -136,8 +142,9 @@ On Docker Desktop's built-in Kubernetes, `kind load` doesn't work. Import the im
 
 ```sh
 docker save coderunner/rust-runner:latest | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
-docker save coderunner/backend:latest     | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
 docker save coderunner/c-runner:latest    | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
+docker save coderunner/java-runner:latest | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
+docker save coderunner/backend:latest     | docker exec -i desktop-control-plane ctr -n k8s.io images import --all-platforms -
 ```
 
 ## Testing
@@ -145,13 +152,14 @@ docker save coderunner/c-runner:latest    | docker exec -i desktop-control-plane
 ```sh
 cd backend
 ./mvnw test      # unit tests, no Docker needed
-./mvnw verify    # + integration tests that run real Rust and C programs
+./mvnw verify    # + integration tests that run real Rust, C and Java programs
 ```
 
 The integration tests (`*IT`) run the same cases against both executors. Each suite is skipped when its environment is missing:
 
 - `DockerExecutorIT` needs `docker` on the PATH and the `coderunner/rust-runner:latest` image built.
 - `CDockerExecutorIT` needs `docker` on the PATH and the `coderunner/c-runner:latest` image built.
+- `JavaDockerExecutorIT` needs `docker` on the PATH and the `coderunner/java-runner:latest` image built.
 - `KubernetesJobExecutorIT` needs the current kubeconfig context to reach a cluster where `k8s/` is deployed and the runner image is loaded. After changing `runners/`, rebuild the image and load it into the cluster again. Its network test only passes on a cluster that enforces NetworkPolicy.
 
 ## Configuration
@@ -159,7 +167,7 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | Property | Env var | Default |
 |---|---|---|
 | `coderunner.executor` | `CODERUNNER_EXECUTOR` | `kubernetes` (`docker` in dev/test) |
-| `coderunner.images.<language>` | `CODERUNNER_IMAGES_<LANGUAGE>` | `coderunner/rust-runner:latest` for `rust`, `coderunner/c-runner:latest` for `c`. Every language needs one, or startup fails. |
+| `coderunner.images.<language>` | `CODERUNNER_IMAGES_<LANGUAGE>` | `coderunner/rust-runner:latest` for `rust`, `coderunner/c-runner:latest` for `c`, `coderunner/java-runner:latest` for `java`. Every language needs one, or startup fails. |
 | `coderunner.timeout` | `CODERUNNER_TIMEOUT` | `10s` (program run time) |
 | `coderunner.compile-timeout` | `CODERUNNER_COMPILE_TIMEOUT` | `30s` |
 | `coderunner.memory-limit` | `CODERUNNER_MEMORY_LIMIT` | `256Mi` |
@@ -186,7 +194,7 @@ The web page lists languages from the API, so it needs no change.
 | 0 | `SUCCESS` |
 | 100 | `COMPILE_ERROR` |
 | 124 | `TIMEOUT` |
-| other | `RUNTIME_ERROR` (137 = killed or out of memory; 101 = Rust panic; 139 = segfault, 134 = abort) |
+| other | `RUNTIME_ERROR` (137 = killed or out of memory; 101 = Rust panic; 139 = segfault, 134 = abort; 1 = uncaught Java exception, including `OutOfMemoryError`) |
 
 The contract lives in `runners/lib/common.sh`. Runners call `compile_step` and `run_step` from it instead of handling timeouts themselves.
 
@@ -213,6 +221,7 @@ There's no authentication: anyone who can reach the service can run code. Put it
 
 - Rust programs are built with plain `rustc` from `main.rs` plus flat module files, with no Cargo dependencies. To allow crates, pre-vendor a fixed set into the runner image, because the sandbox has no network access.
 - C programs are built with `gcc -std=gnu17 -O2 -Wall -I/code /code/*.c -lm`: every `.c` file is compiled and linked, and only libc and libm are available. Compiler warnings appear at the top of stdout. A single uploaded `.h` file is written as `main.c`, so it fails to link without a `main` (`COMPILE_ERROR`).
+- Java programs are compiled with plain `javac` (JDK 25), with no Maven dependencies and no packages: every class must be in the default package. The program starts from class `Main`. A single upload is saved as `Main.java`, so if it declares another public class, the runner renames the file to match and runs that class (a lone non-public class works too). The heap is capped at 60% of the memory limit, so running out of memory ends in `OutOfMemoryError` (exit 1) rather than an OOM kill.
 - Jobs are kept in memory in the pod that received them. They're lost on restart, and with several replicas a client has to keep polling the same pod. The Service uses `sessionAffinity: ClientIP` for this, which doesn't help behind proxies that hide the client IP. For more scale or durability, move the queue and results to a shared store such as Redis.
 - The Kubernetes executor returns stdout and stderr together as one stream.
 - For stronger isolation, run sandbox pods under gVisor or Kata using a `RuntimeClass`.
