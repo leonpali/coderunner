@@ -49,7 +49,7 @@ public class KubernetesJobExecutor implements CodeExecutor {
 
         try {
             Map<String, String> files = new HashMap<>(request.modules());
-            files.put("main.rs", request.code());
+            files.put(request.language().entryFile(), request.code());
             files.put("stdin.txt", request.stdin() == null ? "" : request.stdin());
             ConfigMap source = new ConfigMapBuilder()
                     .withNewMetadata().withName(name).withNamespace(ns)
@@ -57,7 +57,8 @@ public class KubernetesJobExecutor implements CodeExecutor {
                     .withData(files)
                     .build();
             client.configMaps().inNamespace(ns).resource(source).create();
-            client.batch().v1().jobs().inNamespace(ns).resource(buildJob(name, ns)).create();
+            Job job = buildJob(name, ns, config.image(request.language()));
+            client.batch().v1().jobs().inNamespace(ns).resource(job).create();
 
             // Headroom over the in-container timeouts for scheduling and image pull.
             long waitSeconds = config.compileTimeout().toSeconds() + config.timeout().toSeconds() + 30;
@@ -82,7 +83,7 @@ public class KubernetesJobExecutor implements CodeExecutor {
         }
     }
 
-    private Job buildJob(String name, String ns) {
+    private Job buildJob(String name, String ns, String image) {
         Map<String, Quantity> limits = Map.of(
                 "memory", new Quantity(config.memoryLimit()),
                 "cpu", new Quantity(config.cpuLimit()),
@@ -112,7 +113,7 @@ public class KubernetesJobExecutor implements CodeExecutor {
                             .endSecurityContext()
                             .addNewContainer()
                                 .withName("runner")
-                                .withImage(config.image())
+                                .withImage(image)
                                 .withImagePullPolicy("IfNotPresent")
                                 .addNewEnv().withName("RUN_TIMEOUT")
                                     .withValue(String.valueOf(config.timeout().toSeconds())).endEnv()

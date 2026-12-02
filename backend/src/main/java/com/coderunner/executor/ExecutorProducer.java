@@ -1,7 +1,10 @@
 package com.coderunner.executor;
 
 import com.coderunner.config.RunnerConfig;
+import com.coderunner.model.Language;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 
@@ -19,5 +22,11 @@ public class ExecutorProducer {
             default -> throw new IllegalStateException(
                     "Unknown coderunner.executor: " + config.executor() + " (expected kubernetes|docker)");
         };
+    }
+
+    void checkRunnerImages(@Observes StartupEvent event, RunnerConfig config) {
+        for (Language language : Language.values()) {
+            config.image(language);
+        }
     }
 }

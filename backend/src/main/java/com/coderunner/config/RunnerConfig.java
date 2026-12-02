@@ -1,21 +1,30 @@
 package com.coderunner.config;
 
+import com.coderunner.model.Language;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @ConfigMapping(prefix = "coderunner")
 public interface RunnerConfig {
 
-    /** "kubernetes" or "docker". */
     @WithDefault("kubernetes")
     String executor();
 
-    @WithDefault("coderunner/rust-runner:latest")
-    String image();
+    /** Keyed by {@link Language#id()}. */
+    Map<String, String> images();
+
+    default String image(Language language) {
+        String image = images().get(language.id());
+        if (image == null || image.isBlank()) {
+            throw new IllegalStateException("No runner image configured: set coderunner.images." + language.id());
+        }
+        return image;
+    }
 
     @WithDefault("10s")
     Duration timeout();
@@ -48,11 +57,9 @@ public interface RunnerConfig {
         @WithDefault("4")
         int maxConcurrent();
 
-        /** Submissions beyond this many waiting jobs are rejected with 503. */
         @WithDefault("50")
         int maxQueued();
 
-        /** Finished jobs are kept in memory this long so clients can fetch the result. */
         @WithDefault("15m")
         Duration retention();
     }

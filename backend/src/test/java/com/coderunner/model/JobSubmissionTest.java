@@ -14,8 +14,9 @@ class JobSubmissionTest {
 
     @Test
     void singleFileIsEntryPointWhateverItsName() {
-        RunRequest request = new JobSubmission(Map.of("hello.rs", "fn main() {}"), "in").toRunRequest();
+        RunRequest request = new JobSubmission(null, Map.of("hello.rs", "fn main() {}"), "in").toRunRequest();
 
+        assertEquals(Language.RUST, request.language());
         assertEquals("fn main() {}", request.code());
         assertEquals("in", request.stdin());
         assertTrue(request.modules().isEmpty());
@@ -24,7 +25,7 @@ class JobSubmissionTest {
     @Test
     void severalFilesUseMainRsAsEntryPoint() {
         RunRequest request = new JobSubmission(
-                Map.of("main.rs", "mod greet; fn main() {}", "greet.rs", "pub fn hi() {}"), null).toRunRequest();
+                null, Map.of("main.rs", "mod greet; fn main() {}", "greet.rs", "pub fn hi() {}"), null).toRunRequest();
 
         assertEquals("mod greet; fn main() {}", request.code());
         assertEquals(Map.of("greet.rs", "pub fn hi() {}"), request.modules());
@@ -32,7 +33,7 @@ class JobSubmissionTest {
 
     @Test
     void severalFilesWithoutMainRsAreRejected() {
-        JobSubmission submission = new JobSubmission(Map.of("a.rs", "", "b.rs", ""), null);
+        JobSubmission submission = new JobSubmission(null, Map.of("a.rs", "", "b.rs", ""), null);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, submission::toRunRequest);
         assertTrue(e.getMessage().contains("main.rs"));
@@ -41,9 +42,25 @@ class JobSubmissionTest {
     @ParameterizedTest
     @ValueSource(strings = {"main.txt", "../main.rs", "dir/main.rs", "my-module.rs", "1st.rs", ".rs", "main.RS"})
     void unsupportedFileNamesAreRejected(String name) {
-        JobSubmission submission = new JobSubmission(Map.of(name, "fn main() {}"), null);
+        JobSubmission submission = new JobSubmission(null, Map.of(name, "fn main() {}"), null);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, submission::toRunRequest);
         assertTrue(e.getMessage().contains(name));
+    }
+
+    @Test
+    void languageIsPassedOn() {
+        RunRequest request = new JobSubmission(Language.RUST, Map.of("main.rs", "fn main() {}"), null).toRunRequest();
+
+        assertEquals(Language.RUST, request.language());
+    }
+
+    @Test
+    void fileNameErrorNamesTheLanguageRule() {
+        JobSubmission submission = new JobSubmission(Language.RUST, Map.of("main.c", ""), null);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, submission::toRunRequest);
+        assertTrue(e.getMessage().contains(".rs"), e.getMessage());
+        assertTrue(e.getMessage().contains("Rust"), e.getMessage());
     }
 }

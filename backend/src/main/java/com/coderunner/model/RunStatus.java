@@ -7,7 +7,7 @@ public enum RunStatus {
     TIMEOUT,
     INTERNAL_ERROR;
 
-    /** Exit codes are defined by runner-image/run.sh. */
+    /** Exit codes are defined by runners/lib/common.sh. */
     public static RunStatus fromExitCode(int code) {
         return switch (code) {
             case 0 -> SUCCESS;

@@ -21,9 +21,6 @@ import java.util.Set;
  * Requests without either header (curl, other services) are not CSRF-capable and pass through. Combined with
  * {@code @Consumes(APPLICATION_JSON)}, which forces a CORS preflight that Quarkus doesn't answer, this blocks
  * cross-site form posts and fetches.
- * <p>
- * Behind a reverse proxy that rewrites {@code Host}, list the public origin in
- * {@code coderunner.security.allowed-origins}.
  */
 @ApplicationScoped
 public class CsrfFilter {

@@ -31,7 +31,7 @@ class DockerExecutorIT extends ExecutorContractIT {
 
     static boolean runnerImageAvailable() {
         try {
-            Process p = new ProcessBuilder("docker", "image", "inspect", "coderunner/rust-runner:latest")
+            Process p = new ProcessBuilder("docker", "image", "inspect", TestRunnerConfig.RUST_IMAGE)
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();

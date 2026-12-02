@@ -1,17 +1,17 @@
 # Coderunner
 
-Compile and run untrusted Rust programs through a web page or a REST API.
+Compile and run untrusted programs through a web page or a REST API. Supported languages: Rust.
 
 - **backend/**: Quarkus service. It serves the web page at `/` and the REST API, and starts one sandboxed run per submission.
-- **runner-image/**: Docker image with the Rust toolchain. It compiles `/code/main.rs` and runs the result.
+- **runners/**: one Docker image per language. Each compiles the sources in `/code` and runs the result.
 - **k8s/**: Kustomize manifests for the API, RBAC and the isolated sandbox namespace.
 
 ```
 browser ──HTTP──▶ backend (ns: coderunner)
                    │ job queue (in memory)
-                   │ creates ConfigMap (main.rs, modules, stdin.txt) + Job
+                   │ creates ConfigMap (entry file, other sources, stdin.txt) + Job
                    ▼
-                 rust-runner Job (ns: coderunner-sandbox)
+                 <language>-runner Job (ns: coderunner-sandbox)
                    no network · read-only root · non-root · CPU/mem/time limits
                    │ logs + exit code
                    ▼
@@ -27,8 +27,9 @@ backend/
     api/
       JobResource.java                  # async API: submit, then poll by job ID
       RunResource.java                  # sync API: blocks until the run is done
+      LanguageResource.java             # GET /api/v1/languages, read by the web page
     jobs/JobService.java                # in-memory job queue and worker pool
-    model/                              # requests, results, job states
+    model/                              # requests, results, job states, Language
     config/RunnerConfig.java            # coderunner.* settings
     executor/
       CodeExecutor.java                 # sandbox abstraction
@@ -40,9 +41,9 @@ backend/
     META-INF/resources/                 # web page (index.html, app.js, app.css)
   src/main/docker/Dockerfile.jvm
   src/test/java/...                     # unit tests (*Test) and integration tests (*IT)
-runner-image/
-  Dockerfile
-  run.sh                                # compile + run; exit-code contract below
+runners/                                # Docker build context for every runner image
+  lib/common.sh                         # time limits + exit-code contract, shared by all runners
+  rust/Dockerfile, rust/run.sh
 k8s/
   base/                                 # namespaces, RBAC, NetworkPolicy, quota, Deployment
   overlays/dev/                         # 1 replica, locally built images
@@ -59,12 +60,12 @@ JDK 17+, Docker, and kubectl with a local cluster (Docker Desktop Kubernetes, ki
 ## Local development (Docker executor)
 
 ```sh
-docker build -t coderunner/rust-runner:latest runner-image/
+docker build -t coderunner/rust-runner:latest -f runners/rust/Dockerfile runners/
 cd backend
 ./mvnw quarkus:dev               # dev profile uses coderunner.executor=docker
 ```
 
-Open http://localhost:8080. Drop `.rs` files onto the page or click **Choose files**, then click **Upload & run**. The page shows the job ID right away and fills in the result when the job is done.
+Open http://localhost:8080. Pick a language, drop source files onto the page or click **Choose files**, then click **Upload & run**. The page shows the job ID right away and fills in the result when the job is done.
 
 Swagger UI: http://localhost:8080/q/swagger-ui
 
@@ -74,7 +75,7 @@ Swagger UI: http://localhost:8080/q/swagger-ui
 
 ```sh
 curl -i -X POST localhost:8080/api/v1/jobs -H "Content-Type: application/json" \
-  -d '{"files": {"main.rs": "mod greet;\nfn main() { greet::hi(); }", "greet.rs": "pub fn hi() { println!(\"hi\"); }"}, "stdin": ""}'
+  -d '{"language": "rust", "files": {"main.rs": "mod greet;\nfn main() { greet::hi(); }", "greet.rs": "pub fn hi() { println!(\"hi\"); }"}, "stdin": ""}'
 # 202 Accepted, Location: /api/v1/jobs/<id>
 # {"id": "<id>", "state": "QUEUED", ...}
 
@@ -83,7 +84,8 @@ curl localhost:8080/api/v1/jobs/<id>
 #  "result": {"status": "SUCCESS", "exitCode": 0, "stdout": "hi\n", "stderr": "", "durationMs": 3120}}
 ```
 
-- `files` maps file names to source code. A single file is the entry point, whatever its name. With several files, `main.rs` is the entry point and the others are modules next to it. Subdirectories aren't supported.
+- `language` is one of the ids from `GET /api/v1/languages` (currently `rust`). It defaults to `rust` when omitted.
+- `files` maps file names to source code. A single file is the entry point, whatever its name. With several files, the language's entry file (`main.rs` for Rust) is the entry point and the others are written next to it. Subdirectories aren't supported.
 - `state` goes from `QUEUED` to `RUNNING` to `FINISHED`. `result` is set once the job is `FINISHED`.
 - Responses: `400` for invalid uploads (with an `error` message), `404` for unknown or expired jobs, `503` when the queue is full.
 
@@ -93,7 +95,14 @@ curl localhost:8080/api/v1/jobs/<id>
 curl -X POST localhost:8080/api/v1/run -H "Content-Type: application/json" -d @examples/hello.json
 ```
 
-Blocks until the run is done and returns the result directly.
+Blocks until the run is done and returns the result directly. The body is `{"language": ..., "code": ..., "stdin": ..., "modules": {...}}`, where `code` is the entry point and `modules` are the other files.
+
+### Languages
+
+```sh
+curl localhost:8080/api/v1/languages
+# [{"id": "rust", "name": "Rust", "entryFile": "main.rs", "extensions": [".rs"]}]
+```
 
 ## Deploy to Kubernetes
 
@@ -110,7 +119,7 @@ kubectl -n kube-system rollout status ds/calico-node --timeout=300s
 ### Build and deploy
 
 ```sh
-docker build -t coderunner/rust-runner:latest runner-image/
+docker build -t coderunner/rust-runner:latest -f runners/rust/Dockerfile runners/
 cd backend && ./mvnw package -Dquarkus.container-image.build=true && cd ..
 kind load docker-image coderunner/rust-runner:latest coderunner/backend:latest --name coderunner
 kubectl apply -k k8s/overlays/dev
@@ -135,14 +144,14 @@ cd backend
 The integration tests (`*IT`) run the same cases against both executors. Each suite is skipped when its environment is missing:
 
 - `DockerExecutorIT` needs `docker` on the PATH and the `coderunner/rust-runner:latest` image built.
-- `KubernetesJobExecutorIT` needs the current kubeconfig context to reach a cluster where `k8s/` is deployed and the runner image is loaded. After changing `runner-image/`, rebuild the image and load it into the cluster again. Its network test only passes on a cluster that enforces NetworkPolicy.
+- `KubernetesJobExecutorIT` needs the current kubeconfig context to reach a cluster where `k8s/` is deployed and the runner image is loaded. After changing `runners/`, rebuild the image and load it into the cluster again. Its network test only passes on a cluster that enforces NetworkPolicy.
 
 ## Configuration
 
 | Property | Env var | Default |
 |---|---|---|
 | `coderunner.executor` | `CODERUNNER_EXECUTOR` | `kubernetes` (`docker` in dev/test) |
-| `coderunner.image` | `CODERUNNER_IMAGE` | `coderunner/rust-runner:latest` |
+| `coderunner.images.<language>` | `CODERUNNER_IMAGES_<LANGUAGE>` | `coderunner/rust-runner:latest` for `rust`. Every language needs one, or startup fails. |
 | `coderunner.timeout` | `CODERUNNER_TIMEOUT` | `10s` (program run time) |
 | `coderunner.compile-timeout` | `CODERUNNER_COMPILE_TIMEOUT` | `30s` |
 | `coderunner.memory-limit` | `CODERUNNER_MEMORY_LIMIT` | `256Mi` |
@@ -153,6 +162,15 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | `coderunner.jobs.retention` | `CODERUNNER_JOBS_RETENTION` | `15m` (how long finished results stay available) |
 | `coderunner.security.allowed-origins` | `CODERUNNER_SECURITY_ALLOWED_ORIGINS` | none (comma-separated extra origins allowed to `POST`) |
 
+## Adding a language
+
+1. Add an entry to `backend/src/main/java/com/coderunner/model/Language.java`: id, display name, entry file, extensions. `LanguageTest` checks every entry.
+2. Add `runners/<id>/Dockerfile` and `runners/<id>/run.sh`, copying the Rust ones. `run.sh` sources `common.sh`, calls `require_source` on the entry file, then `compile_step <compiler...>` and `run_step <program...>`. Keep the user `10001`, `HOME=/tmp` and the read-only-root assumptions.
+3. Set `coderunner.images.<id>` in `application.properties` and `CODERUNNER_IMAGES_<ID>` in `k8s/base/backend.yaml`.
+4. Add an integration test that runs a real program through `DockerExecutor`, plus examples under `examples/<id>/`.
+
+The web page lists languages from the API, so it needs no change.
+
 ## Runner exit codes
 
 | Code | Status |
@@ -160,7 +178,9 @@ The integration tests (`*IT`) run the same cases against both executors. Each su
 | 0 | `SUCCESS` |
 | 100 | `COMPILE_ERROR` |
 | 124 | `TIMEOUT` |
-| other | `RUNTIME_ERROR` (101 = panic, 137 = killed or out of memory) |
+| other | `RUNTIME_ERROR` (137 = killed or out of memory; 101 = Rust panic) |
+
+The contract lives in `runners/lib/common.sh`. Runners call `compile_step` and `run_step` from it instead of handling timeouts themselves.
 
 ## Security
 
@@ -172,7 +192,7 @@ The submitted code is untrusted by design. It is contained by the sandbox (no ne
 | XSS | The page only writes text with `textContent`. A strict Content-Security-Policy allows scripts and styles from the same origin only, with no inline code. Program output is always shown as text. |
 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Command injection | The Docker executor passes arguments as a list, with no shell. Code and stdin go into files, never into command lines. |
-| Path traversal | File names must look like Rust module names (`[A-Za-z_][A-Za-z0-9_]*.rs`). A `RunRequest` with any other name can't be constructed, so it can't reach an executor. |
+| Path traversal | File names must be an identifier plus one of the language's extensions (`[A-Za-z_][A-Za-z0-9_]*` + `.rs` for Rust). A `RunRequest` with any other name can't be constructed, so it can't reach an executor. |
 | Unexpected input | Unknown JSON fields, duplicate file names, numbers or booleans in place of text, trailing content and control characters (except tab, CR and LF) are rejected with `400`. Job IDs must be UUIDs. Size limits apply to every field and to the body (256 KB). |
 | Resource exhaustion | The async and sync endpoints share one bounded worker pool and queue (`503` when full). |
 | Information leaks | Internal errors return a generic message; details go to the server log only. API responses are sent with `Cache-Control: no-store`. |
@@ -183,7 +203,7 @@ There's no authentication: anyone who can reach the service can run code. Put it
 
 ## Current limitations and next steps
 
-- Programs are built with plain `rustc` from `main.rs` plus flat module files, with no Cargo dependencies. To allow crates, pre-vendor a fixed set into the runner image, because the sandbox has no network access.
+- Rust programs are built with plain `rustc` from `main.rs` plus flat module files, with no Cargo dependencies. To allow crates, pre-vendor a fixed set into the runner image, because the sandbox has no network access.
 - Jobs are kept in memory in the pod that received them. They're lost on restart, and with several replicas a client has to keep polling the same pod. The Service uses `sessionAffinity: ClientIP` for this, which doesn't help behind proxies that hide the client IP. For more scale or durability, move the queue and results to a shared store such as Redis.
 - The Kubernetes executor returns stdout and stderr together as one stream.
 - For stronger isolation, run sandbox pods under gVisor or Kata using a `RuntimeClass`.

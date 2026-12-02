@@ -1,6 +1,7 @@
 package com.coderunner.api;
 
 import com.coderunner.executor.CodeExecutor;
+import com.coderunner.model.Language;
 import com.coderunner.model.RunRequest;
 import com.coderunner.model.RunResult;
 import com.coderunner.model.RunStatus;
@@ -9,14 +10,18 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,6 +87,47 @@ class JobResourceTest {
         assertEquals("mod greet; fn main() {}", captor.getValue().code());
         assertEquals("abc", captor.getValue().stdin());
         assertEquals(Map.of("greet.rs", "pub fn hi() {}"), captor.getValue().modules());
+        assertEquals(Language.RUST, captor.getValue().language());
+    }
+
+    @Test
+    void explicitLanguageIsForwardedToExecutor() {
+        Mockito.when(executor.execute(Mockito.any())).thenReturn(new RunResult(RunStatus.SUCCESS, 0, "", "", 1));
+
+        String id = given().contentType(ContentType.JSON)
+                .body("{\"language\":\"rust\",\"files\":{\"main.rs\":\"fn main() {}\"}}")
+                .when().post("/api/v1/jobs")
+                .then().statusCode(202).extract().path("id");
+        awaitFinished(id);
+
+        ArgumentCaptor<RunRequest> captor = ArgumentCaptor.forClass(RunRequest.class);
+        Mockito.verify(executor).execute(captor.capture());
+        assertEquals(Language.RUST, captor.getValue().language());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"cobol\"", "\"Rust\"", "\"RUST\"", "\"\"", "1", "null"})
+    void unknownOrMalformedLanguageIsRejected(String value) {
+        var response = given().contentType(ContentType.JSON)
+                .body("{\"language\":" + value + ",\"files\":{\"main.rs\":\"fn main() {}\"}}")
+                .when().post("/api/v1/jobs")
+                .then();
+        if (value.equals("null")) {
+            response.statusCode(202); // same as omitting it
+        } else {
+            response.statusCode(400);
+            Mockito.verifyNoInteractions(executor);
+        }
+    }
+
+    @Test
+    void languagesAreListed() {
+        given().when().get("/api/v1/languages")
+                .then().statusCode(200)
+                .body("id", hasItem("rust"))
+                .body("find { it.id == 'rust' }.name", equalTo("Rust"))
+                .body("find { it.id == 'rust' }.entryFile", equalTo("main.rs"))
+                .body("find { it.id == 'rust' }.extensions", equalTo(List.of(".rs")));
     }
 
     @Test

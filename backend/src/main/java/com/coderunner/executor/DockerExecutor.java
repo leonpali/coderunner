@@ -40,7 +40,7 @@ public class DockerExecutor implements CodeExecutor {
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("coderunner-");
-            Files.writeString(workDir.resolve("main.rs"), request.code());
+            Files.writeString(workDir.resolve(request.language().entryFile()), request.code());
             Files.writeString(workDir.resolve("stdin.txt"), request.stdin() == null ? "" : request.stdin());
             for (Map.Entry<String, String> module : request.modules().entrySet()) {
                 Files.writeString(workDir.resolve(module.getKey()), module.getValue());
@@ -60,7 +60,7 @@ public class DockerExecutor implements CodeExecutor {
                     "-e", "RUN_TIMEOUT=" + config.timeout().toSeconds(),
                     "-e", "COMPILE_TIMEOUT=" + config.compileTimeout().toSeconds(),
                     "-v", workDir.toAbsolutePath() + ":/code:ro",
-                    config.image());
+                    config.image(request.language()));
 
             Process process = new ProcessBuilder(cmd).start();
             CompletableFuture<String> stdout = readAsync(process.getInputStream());

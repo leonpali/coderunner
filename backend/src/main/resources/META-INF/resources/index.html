@@ -11,24 +11,30 @@
 <main class="page">
     <header class="page-header">
         <h1>Coderunner</h1>
-        <p class="subtitle">Compile and run Rust programs in an isolated sandbox.</p>
+        <p class="subtitle">Compile and run programs in an isolated sandbox.</p>
     </header>
 
     <section class="card" aria-labelledby="submit-title">
         <h2 id="submit-title">New run</h2>
 
         <form id="submit-form" novalidate>
+            <div class="field">
+                <label for="language">Language</label>
+                <select id="language" disabled>
+                    <option>Loading…</option>
+                </select>
+            </div>
+
             <div id="dropzone" class="dropzone" tabindex="-1">
                 <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
                 </svg>
-                <p class="dropzone-text">Drag and drop <code>.rs</code> files here</p>
+                <p class="dropzone-text">Drag and drop <span id="extensions">source</span> files here</p>
                 <p class="dropzone-or">or</p>
                 <button type="button" id="choose-files" class="button secondary">Choose files</button>
-                <input type="file" id="file-input" accept=".rs" multiple hidden>
+                <input type="file" id="file-input" multiple hidden>
                 <p class="hint">
-                    Upload one file, or <code>main.rs</code> plus module files
-                    (<code>mod greet;</code> → <code>greet.rs</code>).
+                    Upload one file, or <code id="entry-file">the entry point</code> plus the files it uses.
                 </p>
             </div>
 

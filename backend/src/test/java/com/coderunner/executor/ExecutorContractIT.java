@@ -1,5 +1,6 @@
 package com.coderunner.executor;
 
+import com.coderunner.model.Language;
 import com.coderunner.model.RunRequest;
 import com.coderunner.model.RunResult;
 import com.coderunner.model.RunStatus;
@@ -20,7 +21,7 @@ abstract class ExecutorContractIT {
     }
 
     RunResult run(String code, String stdin) {
-        return executor().execute(new RunRequest(code, stdin));
+        return executor().execute(new RunRequest(Language.RUST, code, stdin));
     }
 
     /** The Kubernetes executor returns stderr combined with stdout. */
@@ -75,6 +76,7 @@ abstract class ExecutorContractIT {
     @Test
     void modulesAreCompiledAlongsideMain() {
         RunResult result = executor().execute(new RunRequest(
+                Language.RUST,
                 "mod greet;\nfn main() { greet::hello(); }",
                 null,
                 Map.of("greet.rs", "pub fn hello() { println!(\"Hello from a module!\"); }")));

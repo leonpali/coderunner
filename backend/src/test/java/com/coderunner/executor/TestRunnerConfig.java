@@ -3,6 +3,7 @@ package com.coderunner.executor;
 import com.coderunner.config.RunnerConfig;
 
 import java.time.Duration;
+import java.util.Map;
 
 record TestRunnerConfig(String executor, Duration timeout, Duration compileTimeout, int maxOutputChars)
         implements RunnerConfig {
@@ -14,9 +15,11 @@ record TestRunnerConfig(String executor, Duration timeout, Duration compileTimeo
         return new TestRunnerConfig(executor, Duration.ofSeconds(5), Duration.ofSeconds(60), MAX_OUTPUT_CHARS);
     }
 
+    static final String RUST_IMAGE = "coderunner/rust-runner:latest";
+
     @Override
-    public String image() {
-        return "coderunner/rust-runner:latest";
+    public Map<String, String> images() {
+        return Map.of("rust", RUST_IMAGE);
     }
 
     @Override

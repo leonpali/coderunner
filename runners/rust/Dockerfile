@@ -1,10 +1,13 @@
+# Build from the runners/ directory so the shared script is in the context:
+#   docker build -t coderunner/rust-runner:latest -f runners/rust/Dockerfile runners/
 FROM rust:1.91-slim-bookworm
 
 RUN groupadd --gid 10001 runner \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin runner
 
-COPY run.sh /usr/local/bin/run.sh
-RUN chmod 0555 /usr/local/bin/run.sh
+COPY lib/common.sh /usr/local/lib/coderunner/common.sh
+COPY rust/run.sh /usr/local/bin/run.sh
+RUN chmod 0444 /usr/local/lib/coderunner/common.sh && chmod 0555 /usr/local/bin/run.sh
 
 # The root filesystem is mounted read-only; /tmp is the only writable location.
 ENV HOME=/tmp \

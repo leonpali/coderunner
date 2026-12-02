@@ -48,8 +48,6 @@ class SecurityTest {
         return given().contentType(ContentType.JSON);
     }
 
-    // --- CSRF ---
-
     @Test
     void crossSiteOriginIsRejected() {
         json().header("Origin", "https://evil.example").body(VALID_SUBMISSION)
@@ -122,8 +120,6 @@ class SecurityTest {
                 .when().options("/api/v1/jobs")
                 .then().header("Access-Control-Allow-Origin", nullValue());
     }
-
-    // --- Strict input ---
 
     @Test
     void unknownFieldsAreRejected() {
@@ -230,8 +226,6 @@ class SecurityTest {
                 .when().post("/api/v1/jobs")
                 .then().statusCode(413);
     }
-
-    // --- Response headers ---
 
     @Test
     void pageHasSecurityHeaders() {

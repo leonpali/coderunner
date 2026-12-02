@@ -15,6 +15,8 @@ const STATUS_LABELS = {
 const STATE_LABELS = { QUEUED: "Queued", RUNNING: "Running", FINISHED: "Finished" };
 
 const staged = new Map();
+/** Language id → { id, name, entryFile, extensions }, from GET api/v1/languages. */
+const languages = new Map();
 
 const form = document.getElementById("submit-form");
 const dropzone = document.getElementById("dropzone");
@@ -26,6 +28,21 @@ const formError = document.getElementById("form-error");
 const jobList = document.getElementById("jobs");
 const noJobs = document.getElementById("no-jobs");
 const jobTemplate = document.getElementById("job-template");
+const languageSelect = document.getElementById("language");
+const extensionsLabel = document.getElementById("extensions");
+const entryFileLabel = document.getElementById("entry-file");
+
+loadLanguages();
+
+languageSelect.addEventListener("change", () => {
+    const language = currentLanguage();
+    for (const name of staged.keys()) {
+        if (!hasExtension(name, language)) staged.delete(name);
+    }
+    showLanguage();
+    showFormError("");
+    renderStagedFiles();
+});
 
 document.getElementById("choose-files").addEventListener("click", () => fileInput.click());
 
@@ -59,11 +76,56 @@ form.addEventListener("submit", async (e) => {
     await submitJob();
 });
 
+async function loadLanguages() {
+    try {
+        const response = await fetch("api/v1/languages");
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+        for (const language of await response.json()) languages.set(language.id, language);
+    } catch (err) {
+        showFormError(`Could not load the supported languages: ${err.message}`);
+        return;
+    }
+    languageSelect.replaceChildren(
+        ...[...languages.values()].map((l) => el("option", { value: l.id, textContent: l.name })));
+    languageSelect.disabled = false;
+    showLanguage();
+    renderStagedFiles();
+}
+
+function currentLanguage() {
+    return languages.get(languageSelect.value);
+}
+
+function showLanguage() {
+    const language = currentLanguage();
+    extensionsLabel.replaceChildren(...language.extensions.flatMap((ext, i) =>
+        [i > 0 ? " or " : null, el("code", { textContent: ext })].filter(Boolean)));
+    entryFileLabel.textContent = language.entryFile;
+    fileInput.accept = language.extensions.join(",");
+}
+
+function hasExtension(name, language) {
+    return language.extensions.some((ext) => name.endsWith(ext));
+}
+
+function switchLanguageFor(fileName) {
+    if (staged.size > 0 || hasExtension(fileName, currentLanguage())) return;
+    const matches = [...languages.values()].filter((l) => hasExtension(fileName, l));
+    if (matches.length !== 1) return;
+    languageSelect.value = matches[0].id;
+    showLanguage();
+}
+
 function addFiles(fileListLike) {
+    const language = currentLanguage();
+    if (!language) return;
+    const files = [...fileListLike];
+    if (files.length > 0) switchLanguageFor(files[0].name);
     const problems = [];
-    for (const file of fileListLike) {
-        if (!file.name.endsWith(".rs")) {
-            problems.push(`${file.name}: only .rs files are supported`);
+    for (const file of files) {
+        if (!hasExtension(file.name, currentLanguage())) {
+            const { name, extensions } = currentLanguage();
+            problems.push(`${file.name}: only ${extensions.join(" and ")} files are supported for ${name}`);
         } else if (file.size > MAX_FILE_CHARS) {
             problems.push(`${file.name}: larger than ${MAX_FILE_CHARS / 1000} KB`);
         } else if (!staged.has(file.name) && staged.size >= MAX_FILES) {
@@ -78,7 +140,8 @@ function addFiles(fileListLike) {
 
 function entryPointName() {
     if (staged.size === 1) return staged.keys().next().value;
-    return staged.has("main.rs") ? "main.rs" : null;
+    const { entryFile } = currentLanguage();
+    return staged.has(entryFile) ? entryFile : null;
 }
 
 function renderStagedFiles() {
@@ -100,27 +163,28 @@ function renderStagedFiles() {
     }
     const missingMain = staged.size > 1 && entry === null;
     submitButton.disabled = staged.size === 0 || missingMain;
-    if (missingMain) showFormError("When uploading several files, one of them must be main.rs.");
+    if (missingMain) showFormError(`When uploading several files, one of them must be ${currentLanguage().entryFile}.`);
     else if (formError.textContent.startsWith("When uploading several files")) showFormError("");
 }
 
 async function submitJob() {
     showFormError("");
     submitButton.disabled = true;
+    const language = currentLanguage();
     try {
         const files = {};
         for (const [name, file] of staged) files[name] = await file.text();
         const response = await fetch("api/v1/jobs", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ files, stdin: stdinField.value }),
+            body: JSON.stringify({ language: language.id, files, stdin: stdinField.value }),
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
             showFormError(errorMessage(body, response));
             return;
         }
-        const card = addJobCard(body, [...staged.keys()]);
+        const card = addJobCard(body, language, [...staged.keys()]);
         staged.clear();
         renderStagedFiles();
         poll(body.id, card);
@@ -131,10 +195,10 @@ async function submitJob() {
     }
 }
 
-function addJobCard(job, fileNames) {
+function addJobCard(job, language, fileNames) {
     const card = jobTemplate.content.firstElementChild.cloneNode(true);
     card.querySelector(".job-id-value").textContent = job.id;
-    card.querySelector(".job-files").textContent = fileNames.join(", ");
+    card.querySelector(".job-files").textContent = `${language.name} · ${fileNames.join(", ")}`;
     const copy = card.querySelector(".copy");
     copy.addEventListener("click", async () => {
         try {
